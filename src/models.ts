@@ -1,20 +1,13 @@
 /**
- * Command Code Go model discovery: pull the live catalog from the public
- * `/provider/v1/models` endpoint and keep only the models a Go-plan
- * subscription can actually call.
+ * Command Code Go model discovery: read the model catalog the official
+ * `command-code` CLI itself reads, and keep the models a Go-plan subscription
+ * can call.
  *
- * The listing endpoint is open (no auth required, and a Go key would be
- * refused here anyway — Go has no Provider-API access). It discloses only
- * `id` / `name` / `context_length`: neither plan membership nor reasoning
- * support is part of the Provider API. Both come from the model catalog the
- * official `command-code` CLI ships (`dist/bundled/command-code-knowledge/
- * reference/models.md`), fetched live from the published npm package so it
- * tracks the `latest` release instead of a checked-in snapshot.
- *
- * Go membership is therefore read, not guessed: the catalog's `Min plan`
- * column names the lowest plan each model belongs to (`Go and above`, `Pro
- * and above`, `GOAT and above`, `Max`), which covers the premium models Go
- * includes outright without a hand-maintained exception list.
+ * `/provider/v1/models?view=client` is open (no auth) and discloses what the
+ * plain Provider-API listing withholds: `minimumPlan` (plan membership),
+ * `inputModalities` (image support) and `reasoningEfforts`, plus `hidden` for
+ * the rows the CLI does not offer. Nothing is guessed and no model is
+ * hard-coded, so a new model shows up as soon as the catalog carries it.
  *
  * @module dsh-commandcode-go-provider/models
  */
@@ -23,79 +16,22 @@ export interface GoModel {
   id: string
   name: string
   contextWindow: number
-  /** Reasoning-effort ids the gateway accepts for this model, in display order. */
+  /** Reasoning-effort ids the gateway accepts for this model, in catalog order. */
   efforts?: string[]
-  /** Whether the model accepts image input per the official CLI's own vision data. */
+  /** Whether the model accepts image input per the catalog's own modalities. */
   imageInput: boolean
 }
 
-/**
- * Model ids the official `command-code` CLI classifies as text-only (its
- * bundled `isKnownTextOnlyModel` denylist). Every id outside this set is
- * image-capable: the CLI's own fallback for models its bundled registry does
- * not explicitly declare is "vision capable unless known text-only", and the
- * Go catalog carries no modality column of its own.
- */
-const TEXT_ONLY_MODELS: ReadonlySet<string> = new Set([
-  'deepseek/deepseek-v4-pro',
-  'deepseek/deepseek-v4-flash',
-  'deepseek/deepseek-v4-flash-fast',
-  'zai-org/glm-5.3',
-  'zai-org/glm-5.2',
-  'zai-org/glm-5.2-fast',
-  'zai-org/glm-5.1',
-  'zai-org/glm-5',
-  'minimaxai/minimax-m2.7',
-  'minimax/minimax-m2.7-free',
-  'minimaxai/minimax-m2.5',
-  'xiaomi/mimo-v2.5-pro',
-  'qwen/qwen3.6-max-preview',
-  'qwen/qwen3.7-max',
-  'stepfun/step-3.5-flash',
-  'tencent/hy4-preview',
-  'tencent/hy3',
-  'tencent/hy3-paid',
-  'nvidia/nemotron-3-ultra-550b-a55b',
-  'poolside/laguna-s-2.1-free',
-  'inclusionai/ling-3.0-flash-free',
-  'xai/grok-4.6',
-])
+/** Lowest plan that includes a model the Go plan can call. */
+const GO_PLAN = 'individual-go'
 
-/** The CLI additionally ignores a trailing `-YYYYMMDD` deployment suffix when matching. */
-function canonicalModelId(id: string): string {
-  return id.toLowerCase().replace(/-\d{8}$/, '')
-}
-
-/** Whether a model id accepts image input under the official CLI's classification. */
-export function imageCapable(id: string): boolean {
-  return !TEXT_ONLY_MODELS.has(canonicalModelId(id))
-}
-
-/** Context capacity assumed when the listing discloses none. */
+/** Context capacity assumed when the catalog discloses none. */
 const FALLBACK_CONTEXT_WINDOW = 262_144
 
-/** One row of the official CLI catalog (`reference/models.md`). */
-export interface CatalogEntry {
-  /** Lowest plan that includes the model, verbatim (`Go and above`, `Max`, …). */
-  minPlan: string
-  /** Reasoning-effort ids the gateway accepts, in catalog order; absent when the model decides. */
-  efforts?: string[]
-}
-
-/** Whether a catalog row's `Min plan` column includes the Go plan. */
-export function isGoPlan(entry: CatalogEntry | undefined): boolean {
-  return entry?.minPlan.split(/\s+/)[0] === 'Go'
-}
-
-/**
- * The listing reuses one display name across the paid and free tier of the
- * same model (`MiniMaxAI/MiniMax-M3` and `minimax/minimax-m3-free` are both
- * "MiniMax M3"). Free tiers are marked by a `-free` id suffix, so surface that
- * in the name to keep the two apart.
- */
-export function displayName(id: string, name: string): string {
-  return id.endsWith('-free') && !/free/i.test(name) ? `${name} (free)` : name
-}
+/** The client catalog: plan membership, modalities and efforts in one response. */
+const CATALOG_URL = 'https://api.commandcode.ai/provider/v1/models?view=client'
+/** Per-request fetch budget for the upstream catalog. */
+const FETCH_TIMEOUT_MS = 30_000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -109,71 +45,25 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+function nonEmptyStrings(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.filter((item): item is string => typeof item === 'string' && item.length > 0)
+  return items.length > 0 ? items : undefined
+}
+
 /**
- * Parse the effort column of the official CLI model catalog
- * (`reference/models.md`). The column is a comma-separated list such as
- * `low, medium, high, xhigh, max`; a dash (`—`) means the model decides its
- * own reasoning depth (no explicit effort selectors).
+ * The catalog reuses one display label across the paid and free tier of the
+ * same model (`MiniMaxAI/MiniMax-M3` and `minimax/minimax-m3-free` are both
+ * "MiniMax M3"). Free tiers are marked by a `-free` / `:free` id suffix, so
+ * surface that in the name to keep the two apart.
  */
-function parseEfforts(raw: string): string[] | undefined {
-  const trimmed = raw.trim()
-  if (trimmed.length === 0 || trimmed === '—' || trimmed === '-') return undefined
-  return trimmed
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0)
+export function displayName(id: string, name: string): string {
+  return /[-:]free$/i.test(id) && !/free/i.test(name) ? `${name} (free)` : name
 }
 
-/** Parse `reference/models.md` rows into model id → catalog entry. */
-export function parseCatalog(markdown: string): Map<string, CatalogEntry> {
-  const byId = new Map<string, CatalogEntry>()
-  // Row shape: | `id` | Name | Context | Efforts | $/1M … | Min plan | Best for |
-  for (const line of markdown.split('\n')) {
-    if (!line.trimStart().startsWith('|')) continue
-    const cells = line.split('|').map((cell) => cell.trim())
-    // Only data rows quote their id, which skips header and separator rows.
-    const id = cells[1]?.startsWith('`') === true ? cells[1].replace(/`/g, '') : undefined
-    const minPlan = nonEmptyString(cells[6])
-    if (id === undefined || minPlan === undefined) continue
-    const efforts = parseEfforts(cells[4] ?? '')
-    byId.set(id, { minPlan, ...efforts === undefined ? {} : { efforts } })
-  }
-  return byId
-}
-
-const DEFAULT_MODELS_URL = 'https://api.commandcode.ai/provider/v1/models'
-/**
- * Official CLI catalog served from npm; `@latest` tracks new releases.
- *
- * unpkg, not jsDelivr: both serve the same file, but jsDelivr pins its
- * `@latest` resolution for hours (measured: still resolving to 1.52.0 while
- * 1.53.0 was out, whose catalog row for `deepseek/deepseek-v4.1-flash` was
- * missing — so the Go filter silently dropped it). unpkg re-resolves the
- * `@latest` redirect within a minute.
- */
-const CATALOG_URL = 'https://unpkg.com/command-code@latest/dist/bundled/command-code-knowledge/reference/models.md'
-/** Per-request fetch budget for the upstream catalog endpoints. */
-const FETCH_TIMEOUT_MS = 30_000
-
-/** Fetch the official CLI catalog: per-model plan membership and reasoning efforts. */
-export async function fetchCatalog(
-  url: string = CATALOG_URL,
-  fetchImpl: typeof fetch = fetch,
-): Promise<Map<string, CatalogEntry>> {
-  const response = await fetchImpl(url, {
-    headers: { accept: 'text/markdown' },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  })
-  if (!response.ok) {
-    throw new Error(`Command Code catalog answered HTTP ${response.status}`)
-  }
-  return parseCatalog(await response.text())
-}
-
-/** Fetch the live listing and keep the models the catalog puts on the Go plan. */
+/** Fetch the client catalog and keep the models it puts on the Go plan. */
 export async function fetchGoModels(
-  catalog: ReadonlyMap<string, CatalogEntry>,
-  url: string = DEFAULT_MODELS_URL,
+  url: string = CATALOG_URL,
   fetchImpl: typeof fetch = fetch,
 ): Promise<GoModel[]> {
   const response = await fetchImpl(url, {
@@ -181,28 +71,25 @@ export async function fetchGoModels(
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
   if (!response.ok) {
-    throw new Error(`Command Code models endpoint answered HTTP ${response.status}`)
+    throw new Error(`Command Code catalog answered HTTP ${response.status}`)
   }
   const payload: unknown = await response.json()
   if (!isRecord(payload) || !Array.isArray(payload.data)) {
-    throw new Error('Command Code models endpoint returned an unexpected shape')
+    throw new Error('Command Code catalog returned an unexpected shape')
   }
   const models: GoModel[] = []
   for (const raw of payload.data) {
     if (!isRecord(raw)) continue
     const id = nonEmptyString(raw.id)
-    const entry = id === undefined ? undefined : catalog.get(id)
-    if (id === undefined || !isGoPlan(entry)) continue
-    const name = displayName(id, nonEmptyString(raw.name) ?? id.split('/').pop() ?? id)
-    const contextWindow = positiveNumber(raw.context_length)
-      ?? positiveNumber(raw.context_window)
-      ?? FALLBACK_CONTEXT_WINDOW
+    if (id === undefined || raw.minimumPlan !== GO_PLAN || raw.hidden === true) continue
+    const label = isRecord(raw.display) ? nonEmptyString(raw.display.label) : undefined
+    const efforts = nonEmptyStrings(raw.reasoningEfforts)
     models.push({
       id,
-      name,
-      contextWindow,
-      imageInput: imageCapable(id),
-      ...entry?.efforts === undefined ? {} : { efforts: entry.efforts },
+      name: displayName(id, label ?? nonEmptyString(raw.name) ?? id),
+      contextWindow: positiveNumber(raw.context_length) ?? FALLBACK_CONTEXT_WINDOW,
+      imageInput: nonEmptyStrings(raw.inputModalities)?.includes('image') ?? false,
+      ...efforts === undefined ? {} : { efforts },
     })
   }
   // Stable order keeps the diff against a persisted catalog deterministic.

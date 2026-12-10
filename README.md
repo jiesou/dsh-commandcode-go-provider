@@ -9,10 +9,10 @@ Command Code 提供的订阅分两种：
 1. **Provider API**：提供标准 OpenAI 兼容端点，可以直接接入任何 agent harness，不需要第三方插件。
 2. **Go / GOAT / Pro Plan**：调用 Provider API 端点会返回 `403 upgrade_required`，只能通过 Command Code 私有的 CLI 网关 `/alpha/generate` 使用（vendor lock-in）。
 
-本插件针对第二种情况：通过 `/alpha/generate` 流式接入 DSH 的原生 `LlmAdapter`，让 Go / GOAT / Pro Plan 用户直接在 DSH 中使用订阅的模型。模型列表不写死在代码里，插件在启动时从 `/provider/v1/models` 拉取实时目录，并按官方 CLI catalog (CDN) 的 `Min plan` 列筛选：
+本插件针对第二种情况：通过 `/alpha/generate` 流式接入 DSH 的原生 `LlmAdapter`，让 Go / GOAT / Pro Plan 用户直接在 DSH 中使用订阅的模型。模型列表不写死在代码里，插件在启动时从 `/provider/v1/models?view=client` 拉取实时目录——官方 `command-code` CLI 自己读的同一个 catalog：
 
-- 只保留 `Min plan` 为 **Go and above** 的模型（计划顺序 Go < GOAT < Pro < Max），Go 计划包含的 premium 例外（GPT-5.6 Luna、Grok 4.5、Muse Spark 1.2 Contributor）自然落在其中，无需维护品牌名单。
-- 同一份 catalog 还提供每个模型支持的 Reasoning Effort 档位。
+- 只保留 `minimumPlan` 为 `individual-go` 且未 `hidden` 的模型，无需维护品牌名单。
+- 同一份 catalog 还提供每个模型的输入模态（是否支持图片）与 Reasoning Effort 档位。
 
 ## 安装
 
@@ -36,7 +36,7 @@ Command Code 的 API Key 应写入 `~/.dsh/.credentials.yaml`：
 echo 'COMMANDCODE_API_KEY: [your key, be like user_xxxx]' >> ~/.dsh/.credentials.yaml
 ```
 
-模型列表 **无需任何配置** ，插件在启动时从 `/provider/v1/models` 同步你的 Go 计划包含的模型，并从官方 CLI catalog (CDN) 合并每个模型的 Reasoning Effort 支持。挂载时上游不可达也不挂——目录暂时为空、不会拖垮插件。装完后在 Web 的 Models 页面选择 Command Code Go provider 及模型即可开始对话。
+模型列表 **无需任何配置** ，插件在启动时从 `/provider/v1/models?view=client` 同步你的 Go 计划包含的模型，连同每个模型的图片输入与 Reasoning Effort 支持。挂载时上游不可达也不挂——目录暂时为空、不会拖垮插件。装完后在 Web 的 Models 页面选择 Command Code Go provider 及模型即可开始对话。
 
 ### 配置项
 
@@ -127,7 +127,7 @@ Reasoning effort 不需要配置：档位来自官方 CLI catalog，模型只暴
 
 移植自 [brent-weatherall/opencode-commandcode-provider](https://github.com/brent-weatherall/opencode-commandcode-provider) 到 DSH。
 
-本 plugin 加入了动态 reasoning effort 提取功能，从 <https://unpkg.com/command-code@latest/dist/bundled/command-code-knowledge/reference/models.md> 解析。
+本 plugin 加入了动态模型元数据提取功能，从 <https://api.commandcode.ai/provider/v1/models?view=client> 解析。
 
 ## License
 

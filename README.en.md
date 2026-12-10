@@ -9,10 +9,10 @@ Command Code subscriptions come in two flavors:
 1. **Provider API**: standard OpenAI-compatible endpoints that plug into any agent harness directly, no third-party plugin needed.
 2. **Go / GOAT / Pro Plan**: calling the Provider API returns `403 upgrade_required`; these plans can only be used through Command Code's private CLI gateway `/alpha/generate` (vendor lock-in).
 
-This plugin solves the second case: it streams over `/alpha/generate` through DSH's native `LlmAdapter`, letting Go / GOAT / Pro Plan users use their subscribed models directly inside DSH. Models are **never hardcoded** — on startup the plugin fetches the live catalog from `/provider/v1/models` and filters it by the `Min plan` column of the official CLI catalog (CDN):
+This plugin solves the second case: it streams over `/alpha/generate` through DSH's native `LlmAdapter`, letting Go / GOAT / Pro Plan users use their subscribed models directly inside DSH. Models are **never hardcoded** — on startup the plugin fetches the live catalog from `/provider/v1/models?view=client`, the same one the official `command-code` CLI reads:
 
-- Only models whose `Min plan` is **Go and above** are kept (plans order Go < GOAT < Pro < Max), which already covers the premium models Go includes (GPT-5.6 Luna, Grok 4.5, Muse Spark 1.2 Contributor) with no brand list to maintain.
-- The same catalog supplies each model's supported Reasoning Effort levels.
+- Only models whose `minimumPlan` is `individual-go` and that are not `hidden` are kept, with no brand list to maintain.
+- The same catalog supplies each model's input modalities (image support) and supported Reasoning Effort levels.
 
 ## Install
 
@@ -38,7 +38,7 @@ echo 'COMMANDCODE_API_KEY: [your key, be like user_xxxx]' >> ~/.dsh/.credentials
 
 Store your API key through DSH's credentials service (written by the web Models page).
 
-No model config is needed — on startup the plugin syncs the models included in your Go plan from `/provider/v1/models`, and merges per-model Reasoning Effort support from the official CLI catalog (CDN). After install, just pick the Command Code Go provider and a model in the web Models page. If the upstream is unreachable at mount the plugin still comes up with an empty catalog — one network blip never takes the model surface down.
+No model config is needed — on startup the plugin syncs the models included in your Go plan from `/provider/v1/models?view=client`, together with each model's image input and Reasoning Effort support. After install, just pick the Command Code Go provider and a model in the web Models page. If the upstream is unreachable at mount the plugin still comes up with an empty catalog — one network blip never takes the model surface down.
 
 ### Configuration
 
@@ -129,7 +129,7 @@ Reproduce with `DSH_HOME=<empty dir> dsh --profile compat --from-default-profile
 
 Port of [brent-weatherall/opencode-commandcode-provider](https://github.com/brent-weatherall/opencode-commandcode-provider) to DSH.
 
-This plugin adds dynamic reasoning effort extraction, parsed from <https://unpkg.com/command-code@latest/dist/bundled/command-code-knowledge/reference/models.md>.
+This plugin adds dynamic model metadata extraction, parsed from <https://api.commandcode.ai/provider/v1/models?view=client>.
 
 ## License
 
