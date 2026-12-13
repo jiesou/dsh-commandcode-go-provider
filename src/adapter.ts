@@ -157,17 +157,12 @@ function gatewayDispatcher(): Promise<unknown> {
  */
 const REQUEST_IMAGE_POLICY = { maxPixels: 4_194_304, maxBytes: 1_048_576 }
 
-/**
- * Deterministic request target for one source image under the route budgets.
- * Both spellings of the same budget ride along: dsh >= 0.1.6 reads
- * `width`/`height`, earlier releases read `maxPixels`, and each validates only
- * the fields it knows, so one target serves either runtime.
- */
-function requestImageTarget(ref: ImageAttachmentRef): ImageRequestTarget & { maxPixels: number } {
+/** Deterministic request target for one source image under the route budgets. */
+function requestImageTarget(ref: ImageAttachmentRef): ImageRequestTarget {
   return {
     ...requestImageDimensions(ref.width, ref.height, REQUEST_IMAGE_POLICY.maxPixels),
-    maxPixels: REQUEST_IMAGE_POLICY.maxPixels,
-    maxBytes: REQUEST_IMAGE_POLICY.maxBytes,
+    maxImageBytes: REQUEST_IMAGE_POLICY.maxBytes,
+    imageTargetBytes: REQUEST_IMAGE_POLICY.maxBytes,
   }
 }
 
@@ -193,7 +188,10 @@ function requestImageVersions(
   return (block) => {
     const bytes = lengths.get(block.attachment.attachmentId)
     if (bytes === undefined) {
-      throw new LlmError(`no request bytes resolved for image attachment ${block.attachment.attachmentId}`, 'MISSING_ATTACHMENT')
+      throw LlmError.fromFailure({
+        message: `no request bytes resolved for image attachment ${block.attachment.attachmentId}`,
+        code: 'MISSING_ATTACHMENT',
+      })
     }
     return base64Length(bytes)
   }
@@ -427,11 +425,11 @@ export class CommandCodeGoAdapter extends LlmAdapter {
     if (!response.ok) {
       const raw = await response.text().catch(() => '')
       const detail = gatewayErrorDetail(raw)
-      throw new LlmError(
-        `${detail ?? raw} [model=${options.model}]`,
-        upstreamErrorCode(response.status, detail ?? raw),
-        { status: response.status },
-      )
+      throw LlmError.fromFailure({
+        message: `${detail ?? raw} [model=${options.model}]`,
+        code: upstreamErrorCode(response.status, detail ?? raw),
+        status: response.status,
+      })
     }
     if (!response.body) {
       throw new LlmError('returned no response body', 'EMPTY_RESPONSE')
@@ -443,11 +441,11 @@ export class CommandCodeGoAdapter extends LlmAdapter {
       // message is the only account of what went wrong.
       if (event.type === 'error') {
         const { detail, status } = streamErrorDetail(event)
-        throw new LlmError(
-          `${detail} [model=${options.model}]`,
-          upstreamErrorCode(status ?? 500, detail),
-          status === undefined ? undefined : { status },
-        )
+        throw LlmError.fromFailure({
+          message: `${detail} [model=${options.model}]`,
+          code: upstreamErrorCode(status ?? 500, detail),
+          ...status === undefined ? {} : { status },
+        })
       }
       // Each distinct content stream (text / reasoning / tool-call) opens its
       // own block index in arrival order.

@@ -1,6 +1,6 @@
 {
   "name": "@jiesou/dsh-commandcode-go-provider",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "Command Code Go provider adapter for dsh: scan the Go-plan model catalog dynamically and serve /alpha/generate through the harness LLM seam",
   "type": "module",
   "main": "lib/index.js",
@@ -42,6 +42,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "dependencies": {
+    "undici": "^8.12.4"
+  },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
   },
@@ -50,9 +53,9 @@
       "patch": "./cordis.patch.yml"
     },
     "compatibility": {
-      "dsh": ">=0.2.0-rc.2 <0.3",
+      "dsh": ">=0.3.0-rc.1 <0.4.0",
       "dshReleases": {
-        "0.2.0-rc.2": "compatible"
+        "0.3.0-rc.1": "compatible"
       },
       "profiles": [
         "web",
@@ -61,26 +64,26 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.0.1 <5",
-    "@deepseek-ai/cordis-plugin-loader": "~1.0.5",
-    "@deepseek-ai/dsh-attachment": ">=0.2.0-rc.2 <0.3",
-    "@deepseek-ai/dsh-credentials": ">=0.2.0-rc.2 <0.3",
-    "@deepseek-ai/dsh-launch-environment": ">=0.2.0-rc.2 <0.3",
-    "@deepseek-ai/dsh-llm": ">=0.2.0-rc.2 <0.3",
-    "@deepseek-ai/dsh-timeout": ">=0.2.0-rc.2 <0.3",
-    "@deepseek-ai/dsh-util-values": ">=0.2.0-rc.2 <0.3",
+    "@deepseek-ai/cordis": ">=4.2.0 <5",
+    "@deepseek-ai/cordis-plugin-loader": "~1.2.0",
+    "@deepseek-ai/dsh-attachment": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-timeout": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-util-values": ">=0.3.0-rc.1 <0.4.0",
     "@deepseek-ai/schemastery": "^3.18.3"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.0.4",
-    "@deepseek-ai/cordis-plugin-loader": "~1.0.5",
-    "@deepseek-ai/dsh-attachment": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-credentials": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-launch-environment": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-llm": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-timeout": "0.2.0-rc.2",
-    "@deepseek-ai/dsh-util-values": "0.2.0-rc.2",
-    "@deepseek-ai/schemastery": "^3.18.4",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/cordis-plugin-loader": "~1.2.0",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-credentials": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-timeout": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "^3.20.0",
     "@types/node": "^22.20.1",
     "typescript": "^5.9.3"
   }

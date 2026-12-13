@@ -24,9 +24,9 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { assertUsableApiKey, errorChain, LlmError, resolveImageAttachmentAccess, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
+import { errorChain, INVALID_CREDENTIAL_CODE, LlmError, resolveImageAttachmentAccess, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
 import type { RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { credentialRef, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 // Augments Context with `fiber.entry` and the `loader/volatile-update` event.
@@ -168,6 +168,17 @@ function multiAccount(config: Config): boolean {
   return Object.keys(config.accounts ?? {}).length > 0
 }
 
+function assertUsableApiKey(raw: string, ref: string): string {
+  const checked = normalizeApiKey(raw)
+  if (checked.ok) return checked.value
+  throw new LlmError(
+    checked.reason === 'empty'
+      ? `commandcode-go-provider: the API key resolved from ${ref} is blank; set ${ref} to the raw key (the web Models page writes it) or export it in the launching environment`
+      : `commandcode-go-provider: the API key resolved from ${ref} contains characters no HTTP header can carry; set ${ref} to the raw key alone (the web Models page writes it)`,
+    INVALID_CREDENTIAL_CODE,
+  )
+}
+
 /**
  * The one explicit resolve step from raw config to per-route connection
  * facts. An absent or empty `accounts` dictionary means one synthetic default
@@ -230,11 +241,11 @@ export function apply(ctx: Context, config: LiveConfig): void {
     const credentials = ctx.get('credentials')
     if (credentials !== undefined) {
       const hit = await credentials.resolve(ref)
-      if (hit !== undefined) return assertUsableApiKey(hit.value, 'commandcode-go-provider', ref)
+      if (hit !== undefined) return assertUsableApiKey(hit.value, ref)
     } else {
       const ambient = launchEnvironmentOf(ctx).get(ref)
       if (ambient !== undefined && ambient.value.length > 0) {
-        return assertUsableApiKey(ambient.value, 'commandcode-go-provider', ref)
+        return assertUsableApiKey(ambient.value, ref)
       }
     }
     throw new LlmError(

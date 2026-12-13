@@ -311,7 +311,10 @@ function safeParseJson(raw: string): unknown {
 function imagePart(ref: ImageAttachmentRef, images: RequestImages | undefined): CcUserPart {
   const version = images?.get(ref.attachmentId)
   if (version === undefined) {
-    throw new LlmError(`no request bytes resolved for image attachment ${ref.attachmentId}`, 'MISSING_ATTACHMENT')
+    throw LlmError.fromFailure({
+      message: `no request bytes resolved for image attachment ${ref.attachmentId}`,
+      code: 'MISSING_ATTACHMENT',
+    })
   }
   return {
     type: 'image',
